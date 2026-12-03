@@ -1,6 +1,8 @@
 package com.ryanheise.just_audio;
 
 import android.content.Context;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.media.audiofx.AudioEffect;
 import android.media.audiofx.Equalizer;
 import android.media.audiofx.LoudnessEnhancer;
@@ -544,6 +546,10 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 setAudioAttributes(call.argument("contentType"), call.argument("flags"), call.argument("usage"));
                 result.success(new HashMap<String, Object>());
                 break;
+            case "setPreferredAudioDevice":
+                setPreferredAudioDevice((Integer) call.argument("deviceId"));
+                result.success(new HashMap<String, Object>());
+                break;
             case "audioEffectSetEnabled":
                 audioEffectSetEnabled(call.argument("type"), call.argument("enabled"));
                 result.success(new HashMap<String, Object>());
@@ -839,6 +845,24 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         } else {
             player.setAudioAttributes(audioAttributes, false);
         }
+    }
+
+    // ExoPlayer keeps the preference for every AudioTrack it makes after this.
+    // A null device, and one no longer connected, leaves the routing to the
+    // system.
+    private void setPreferredAudioDevice(Integer deviceId) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+        AudioDeviceInfo preferred = null;
+        if (deviceId != null) {
+            AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                if (device.getId() == deviceId) {
+                    preferred = device;
+                    break;
+                }
+            }
+        }
+        player.setPreferredAudioDevice(preferred);
     }
 
     private void audioEffectSetEnabled(String type, boolean enabled) {

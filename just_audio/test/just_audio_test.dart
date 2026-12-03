@@ -394,6 +394,74 @@ void runTests() {
     await player.dispose();
   });
 
+  group('setAndroidPreferredAudioDevice', () {
+    // The call goes straight to the player's method channel, so catch every
+    // message of every player.
+    late List<(String, Object?)> sent;
+
+    setUp(() {
+      sent = [];
+      TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger.allMessagesHandler =
+          (channel, handler, message) async {
+        if (!channel.startsWith('com.ryanheise.just_audio.methods.')) {
+          return handler?.call(message);
+        }
+        const codec = StandardMethodCodec();
+        final call = codec.decodeMethodCall(message);
+        if (call.method == 'setPreferredAudioDevice') {
+          sent.add((channel, (call.arguments as Map)['deviceId']));
+        }
+        return codec.encodeSuccessEnvelope(<String, Object?>{});
+      };
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger.allMessagesHandler = null;
+    });
+
+    String channelOfCurrentPlayer() =>
+        'com.ryanheise.just_audio.methods.${mock.mostRecentPlayer!.id}';
+
+    test('is sent to the active player, and null goes back', () async {
+      final player = AudioPlayer();
+      await player.setUrl('https://foo.foo/foo.mp3');
+
+      await player.setAndroidPreferredAudioDevice(7);
+      await player.setAndroidPreferredAudioDevice(null);
+
+      expect(sent, [
+        (channelOfCurrentPlayer(), 7),
+        (channelOfCurrentPlayer(), null),
+      ]);
+      await player.dispose();
+    });
+
+    test('reaches the platform player made after it was set', () async {
+      final player = AudioPlayer();
+      await player.setAndroidPreferredAudioDevice(7);
+      expect(sent, isEmpty);
+
+      await player.setUrl('https://foo.foo/foo.mp3');
+      expect(sent, [(channelOfCurrentPlayer(), 7)]);
+
+      // `stop` releases the platform player; the next load makes a new one.
+      await player.stop();
+      sent.clear();
+      await player.setUrl('https://foo.foo/foo.mp3');
+      expect(sent, [(channelOfCurrentPlayer(), 7)]);
+      await player.dispose();
+    });
+
+    test('sends nothing for a player that never had a device', () async {
+      final player = AudioPlayer();
+      await player.setUrl('https://foo.foo/foo.mp3');
+      expect(sent, isEmpty);
+      await player.dispose();
+    });
+  });
+
   test('positionStream', () async {
     final player = AudioPlayer();
     /*final duration =*/ await player.setUrl('https://foo.foo/foo.mp3');

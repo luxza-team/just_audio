@@ -202,6 +202,7 @@ class AudioPlayer {
   bool _playInterrupted = false;
   bool _platformLoading = false;
   AndroidAudioAttributes? _androidAudioAttributes;
+  int? _androidPreferredAudioDeviceId;
   WebCrossOrigin? _webCrossOrigin;
   String _webSinkId = '';
   final bool _androidApplyAudioAttributes;
@@ -1431,6 +1432,30 @@ class AudioPlayer {
         usage: audioAttributes.usage.value));
   }
 
+  /// Plays this player on the output with [deviceId] (Android's
+  /// `AudioDeviceInfo.getId()`), or where the system routes it when null. A
+  /// device that is not connected is left to the system too. Kept for the
+  /// platform players made later. Has no effect on other platforms or below
+  /// Android 6.0.
+  Future<void> setAndroidPreferredAudioDevice(int? deviceId) async {
+    if (_disposed) return;
+    if (!_isAndroid() && !_isUnitTest()) return;
+    _androidPreferredAudioDeviceId = deviceId;
+    // An inactive player sends it when its platform player is made.
+    if (!_active) return;
+    await _sendAndroidPreferredAudioDevice(await _platform);
+  }
+
+  // Not part of the platform interface, so it goes to the method channel
+  // implementation's own channel.
+  Future<void> _sendAndroidPreferredAudioDevice(
+      AudioPlayerPlatform platform) async {
+    if (platform is _IdleAudioPlayer) return;
+    await MethodChannel('com.ryanheise.just_audio.methods.${platform.id}')
+        .invokeMethod<void>('setPreferredAudioDevice',
+            <String, Object?>{'deviceId': _androidPreferredAudioDeviceId});
+  }
+
   /// Sets the `crossorigin` attribute on the `<audio>` element backing this
   /// player instance on web (see
   /// [HTMLMediaElement crossorigin](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/crossOrigin) ).
@@ -1750,6 +1775,15 @@ class AudioPlayer {
                 platform, _androidAudioAttributes!);
             if (checkInterruption()) return inactiveResult(platform);
           }
+        }
+        if ((_isAndroid() || _isUnitTest()) &&
+            _androidPreferredAudioDeviceId != null) {
+          try {
+            await _sendAndroidPreferredAudioDevice(platform);
+          } catch (e) {
+            // setPreferredAudioDevice not supported on this platform.
+          }
+          if (checkInterruption()) return inactiveResult(platform);
         }
         if (!automaticallyWaitsToMinimizeStalling) {
           // Only set if different from default.
